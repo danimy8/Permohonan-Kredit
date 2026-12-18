@@ -49,18 +49,31 @@ dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10
 #toast{position:fixed;bottom:16px;left:50%;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:8px 14px;border-radius:6px;display:none;z-index:20}
 .empty{color:var(--mu);padding:24px;text-align:center}
 @media(prefers-reduced-motion:no-preference){.trend i{transition:height .3s}}
-.fi input{padding:5px!important}.po{display:none}
+.fi input{padding:5px!important}
+#gate{min-height:100vh;display:grid;place-items:center;padding:20px}
+body.in #gate{display:none}body:not(.in) header,body:not(.in) main{display:none}
+.gc{width:min(340px,100%);background:var(--sf);border:1px solid var(--ln);border-radius:10px;padding:24px;display:grid;gap:12px}
+.gc h1{font-size:18px;margin:0;line-height:1.3}.gc p{margin:-8px 0 4px}.gc label{display:grid;gap:4px;font-size:12px;color:var(--mu)}
+.gc input{border:1px solid var(--ln);background:var(--bg);border-radius:6px;padding:9px 10px;color:var(--ink);font-size:14px}
+.gc .btn{margin-top:6px;padding:9px;width:100%}.gerr{color:var(--bad);font-size:13px;min-height:18px}.po{display:none}
 @media print{body{background:#fff;color:#000}header,main,#toast,.noprint{display:none!important}dialog:not([open]){display:none}#dDet{position:static;display:block;border:0;width:auto;max-height:none;color:#000;background:#fff}.dl{max-height:none;overflow:visible}.po{display:block}figure{break-inside:avoid}figure img{max-height:240mm}}
 </style>
 </head>
 <body>
+<section id="gate"><form class="gc" id="fLogin">
+  <h1>Dashboard Pengajuan Kredit</h1><p class="sub">PT. BPR Araya Arta</p>
+  <label>Username<input id="iUser" required autofocus autocomplete="username" spellcheck="false" maxlength="32" pattern="[A-Za-z0-9_.\-]{2,32}"></label>
+  <label>Password<input id="iKey" type="password" required autocomplete="current-password" minlength="12"></label>
+  <div class="gerr" id="gErr" role="alert"></div>
+  <button class="btn p" id="gBtn">Masuk</button>
+</form></section>
 <header>
   <h1>Dashboard Pengajuan Kredit</h1><span id="who"></span>
   <button class="btn" id="bAdd" hidden>Tambah data</button>
   <button class="btn" id="bCsv" hidden>Ekspor CSV</button>
   <button class="btn" id="bXls" hidden>Ekspor Excel</button>
   <button class="btn" id="bRef" hidden>Muat ulang</button>
-  <button class="btn p" id="bLogin">Masuk</button>
+  <button class="btn p" id="bLogin">Keluar</button>
 </header>
 <main>
   <section class="pn kpis" id="kpis" aria-label="Ringkasan"></section>
@@ -84,13 +97,6 @@ dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10
   </section>
 </main>
 
-<dialog id="dLogin"><form method="dialog" id="fLogin">
-  <h2 style="margin:0">Masuk petugas</h2>
-  <label>Nama pengguna<input id="iUser" required autocomplete="username" spellcheck="false" maxlength="32" pattern="[A-Za-z0-9_.\-]{2,32}"></label>
-  <label>Kata sandi<input id="iKey" type="password" required autocomplete="current-password" minlength="12"></label>
-  <div class="sub">Kata sandi hanya disimpan di memori tab ini dan hilang saat tab ditutup atau setelah 10 menit tanpa aktivitas.</div>
-  <div style="display:flex;gap:8px;justify-content:flex-end"><button type="button" class="btn" id="cLogin">Batal</button><button class="btn p">Masuk</button></div>
-</form></dialog>
 <dialog id="dDet"><div class="dl" id="det"></div></dialog>
 <dialog id="dEdit"><form method="dialog" id="fEdit"></form></dialog>
 <div id="toast" role="status"></div>
@@ -123,22 +129,24 @@ async function api(action,extra){
 }
 async function load(){
   try{const j=await api('read');S.rows=j.data||[];S.page=1;render();}
-  catch(e){toast(e.message);if(/diizinkan|percobaan/i.test(e.message))logout()}
+  catch(e){if(/diizinkan|percobaan/i.test(e.message))logout(e.message);else toast(e.message)}
 }
 
 /* ---------- Sesi ---------- */
-let idleT;const bump=()=>{clearTimeout(idleT);if(S.key)idleT=setTimeout(()=>{logout();toast('Sesi berakhir karena tidak ada aktivitas.')},IDLE)};
+let idleT;const bump=()=>{clearTimeout(idleT);if(S.key)idleT=setTimeout(()=>logout('Sesi berakhir karena tidak ada aktivitas. Silakan masuk lagi.'),IDLE)};
 ['click','keydown','pointermove'].forEach(e=>addEventListener(e,bump,{passive:true}));
-function logout(){S.key='';S.user='';S.rows=[];document.querySelectorAll('dialog[open]').forEach(d=>d.close());$('#det').replaceChildren();$('#fEdit').replaceChildren();setUI();render()}
-function setUI(){const on=!!S.key;['bAdd','bCsv','bXls','bRef'].forEach(i=>$('#'+i).hidden=!on);$('#bLogin').textContent=on?'Keluar':'Masuk';$('#who').textContent=on?'Masuk sebagai '+S.user:''}
-$('#bLogin').onclick=()=>{if(S.key)return logout();$('#iUser').value='';$('#iKey').value='';$('#dLogin').showModal()};
-$('#cLogin').onclick=()=>$('#dLogin').close();
-$('#fLogin').onsubmit=async()=>{
-  const u=$('#iUser').value.trim(),k=$('#iKey').value.trim();$('#iKey').value='';
-  if(!/^[\w.-]{2,32}$/.test(u))return toast('Nama pengguna hanya huruf, angka, titik, strip, atau garis bawah (2–32 karakter).');
-  if(!URL_RE.test(API)||k.length<12)return toast('Kata sandi minimal 12 karakter.');
-  S.url=API;S.user=u;S.key=k;
-  setUI();bump();await load();
+function logout(m){S.key='';S.user='';S.rows=[];$('#iKey').value='';$('#gErr').textContent=typeof m==='string'?m:'';document.querySelectorAll('dialog[open]').forEach(d=>d.close());$('#det').replaceChildren();$('#fEdit').replaceChildren();setUI();render();$('#iUser').focus()}
+function setUI(){const on=!!S.key;document.body.classList.toggle('in',on);['bAdd','bCsv','bXls','bRef'].forEach(i=>$('#'+i).hidden=!on);$('#who').textContent=on?'Masuk sebagai '+S.user:''}
+$('#bLogin').onclick=()=>logout();
+$('#fLogin').onsubmit=async ev=>{
+  ev.preventDefault();
+  const u=$('#iUser').value.trim(),k=$('#iKey').value.trim(),err=$('#gErr'),b=$('#gBtn');err.textContent='';
+  if(!/^[\w.-]{2,32}$/.test(u))return err.textContent='Username hanya huruf, angka, titik, strip, atau garis bawah (2–32 karakter).';
+  if(k.length<12)return err.textContent='Password minimal 12 karakter.';
+  b.disabled=true;b.textContent='Memeriksa…';S.url=API;S.user=u;S.key=k;
+  try{const j=await api('read');S.rows=j.data||[];S.page=1;setUI();bump();render()}
+  catch(e){S.key='';S.user='';err.textContent=e.message||'Gagal masuk.'}
+  $('#iKey').value='';b.disabled=false;b.textContent='Masuk';
 };
 $('#bRef').onclick=load;
 
