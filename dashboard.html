@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src blob:; connect-src https://script.google.com https://*.googleusercontent.com; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self' 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob: data:; connect-src https://script.google.com https://*.googleusercontent.com; base-uri 'none'; form-action 'none'">
 <meta name="referrer" content="no-referrer">
 <meta name="robots" content="noindex,nofollow">
 <title>Dashboard Pengajuan Kredit</title>
@@ -95,6 +95,8 @@ dl{display:grid;grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:10
 <dialog id="dEdit"><form method="dialog" id="fEdit"></form></dialog>
 <div id="toast" role="status"></div>
 
+<script src="kredit-print.js"></script>
+<script src="kredit-shared.js"></script>
 <script>
 'use strict';
 const $=s=>document.querySelector(s);
@@ -213,8 +215,22 @@ function detail(r){
     h('div',{},...fl.map(x=>h('span',{class:'tag'},x))),
     h('dl',{},...Object.keys(r).filter(k=>!skip(k)&&r[k]!==''&&r[k]!=null&&r[k]!=='-').flatMap(k=>[h('dt',{},k),h('dd',{},String(r[k]))])),
     h('h2',{style:'margin:8px 0 0;font-size:14px'},'Berkas'),view.children.length?view:h('div',{class:'sub'},'Belum ada berkas.'),fig,
-    h('div',{class:'noprint',style:'display:flex;gap:8px;justify-content:flex-end'},h('button',{class:'btn d',onclick:()=>del(r)},'Hapus'),h('button',{class:'btn',onclick:()=>printDet(r,fig)},'Cetak'),h('button',{class:'btn p',onclick:()=>edit(r)},'Ubah')));
+    h('div',{class:'noprint',style:'display:flex;gap:8px;justify-content:flex-end'},h('button',{class:'btn d',onclick:()=>del(r)},'Hapus'),h('button',{class:'btn',onclick:()=>printDet(r,fig)},'Cetak ringkasan'),h('button',{class:'btn',onclick:()=>printForm(r)},'Cetak formulir'),h('button',{class:'btn p',onclick:()=>edit(r)},'Ubah')));
   $('#dDet').showModal();
+}
+async function printForm(r){
+  if(typeof kRender!=='function'||typeof kLoadImages!=='function')return toast('kredit-print.js / kredit-shared.js belum termuat.');
+  const w=window.open('','_blank');   // dibuka dulu (sebelum await) agar tidak diblokir pop-up blocker
+  if(!w)return toast('Pop-up diblokir browser. Izinkan pop-up untuk situs ini, lalu coba lagi.');
+  w.document.write('<p style="font:14px sans-serif;padding:20px">Menyiapkan formulir…</p>');
+  try{
+    const getFile=async(x,c)=>{const j=await api('file',{id:x['ID '+c]});
+      if(!['image/jpeg','image/png','image/webp'].includes(j.mime))throw new Error('Tipe berkas tidak didukung.');
+      return 'data:'+j.mime+';base64,'+j.data};
+    const {img,failed}=await kLoadImages(r,getFile,(x,c)=>x['ID '+c]);
+    if(failed.length&&!confirm('Gagal memuat: '+failed.join(', ')+'.\nTetap cetak tanpa gambar tersebut?')){w.close();return}
+    w.document.open();w.document.write(kRender(r,img,true));w.document.close();
+  }catch(e){w.close();toast(e.message)}
 }
 async function printDet(r,fig){
   fig.replaceChildren();
