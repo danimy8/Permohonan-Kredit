@@ -1,3 +1,4 @@
+Dashboard
 <!doctype html>
 <html lang="id">
 <head>
@@ -101,6 +102,7 @@ body.in #loginScreen{display:none}body:not(.in) header,body:not(.in) .container{
   <div><h1>Dashboard Pengajuan Kredit</h1><p id="who"></p></div>
   <div class="toolbar">
     <button class="btn-ghost" id="bLogin" type="button">Keluar</button>
+    <button class="btn-secondary" id="bProf" type="button" hidden>Profil</button>
     <button class="btn-secondary" id="bRef" type="button" hidden>Refresh</button>
     <button class="btn-secondary" id="bCsv" type="button" hidden>Export CSV</button>
     <button class="btn-secondary" id="bXls" type="button" hidden>Export Excel</button>
@@ -130,6 +132,7 @@ body.in #loginScreen{display:none}body:not(.in) header,body:not(.in) .container{
 </div>
 <dialog id="dDet"><div class="dl" id="det"></div></dialog>
 <dialog id="dEdit"><form method="dialog" id="fEdit"></form></dialog>
+<dialog id="dProf"><form id="fProf"></form></dialog>
 <div id="toast" role="status"></div>
 
 <script src="kredit-print.js"></script>
@@ -139,7 +142,7 @@ body.in #loginScreen{display:none}body:not(.in) header,body:not(.in) .container{
 const $=s=>document.querySelector(s);
 const h=(t,a,...c)=>{const e=document.createElement(t);for(const k in a||{}){if(k==='class')e.className=a[k];else if(k.startsWith('on'))e.addEventListener(k.slice(2),a[k]);else e.setAttribute(k,a[k])}c.flat().forEach(x=>e.append(x==null?'':x));return e};
 const API='https://script.google.com/macros/s/AKfycbyjVAtb0CsgLwctDZZxBqOYwoLYeIBZ-kdXGmpckFlUwRkWKcihIEMh4QfAxywy30Xkkw/exec';
-const S={url:API,key:'',user:'',op:'',rows:[],sort:'Tanggal',dir:-1,page:1,tuj:''},PER=15,IDLE=10*60*1000;
+const S={url:API,key:'',user:'',op:'',rows:[],sort:'Tanggal',dir:-1,page:1,tuj:'',prof:null},PER=15,IDLE=10*60*1000;
 const URL_RE=/^https:\/\/script\.google\.com\/(a\/macros\/[\w.-]+\/|macros\/)s\/[\w-]+\/exec$/;
 const IMG_COLS=['Foto KTP','Scan Kartu Keluarga','Scan Buku Nikah','Scan Agunan','Scan SIUP-TDP-Ket Usaha','Scan Bukti Bayar','Scan Rekening Deposito','Scan Dokumen Lainnya','Tanda Tangan','Tanda Tangan 2'];
 const num=v=>Number(String(v==null?'':v).replace(/\D/g,''))||0;
@@ -153,7 +156,7 @@ async function api(action,extra){
   if(!S.key)throw new Error('Belum masuk.');
   const r=await fetch(S.url,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},body:JSON.stringify(Object.assign({action,user:S.user,key:S.key},extra||{})),credentials:'omit',referrerPolicy:'no-referrer'});
   const j=await r.json();
-  if(!j.success)throw new Error(j.message||'Permintaan gagal.');
+  if(!j.success){if(j.code==='PW_EXPIRED'&&S.key){if(S.prof)S.prof.mustChange=true;openProf(true)}throw new Error(j.message||'Permintaan gagal.')}
   return j;
 }
 async function load(){
@@ -164,8 +167,8 @@ async function load(){
 /* ---------- Sesi ---------- */
 let idleT;const bump=()=>{clearTimeout(idleT);if(S.key)idleT=setTimeout(()=>logout('Sesi berakhir karena tidak ada aktivitas. Silakan masuk lagi.'),IDLE)};
 ['click','keydown','pointermove'].forEach(e=>addEventListener(e,bump,{passive:true}));
-function logout(m){S.key='';S.user='';S.rows=[];S.tuj='';Object.keys(FC).forEach(k=>delete FC[k]);$('#iKey').value='';$('#gErr').textContent=typeof m==='string'?m:'';document.querySelectorAll('dialog[open]').forEach(d=>d.close());$('#det').replaceChildren();$('#fEdit').replaceChildren();setUI();render();$('#iUser').focus()}
-function setUI(){const on=!!S.key;document.body.classList.toggle('in',on);['bAdd','bCsv','bXls','bRef'].forEach(i=>$('#'+i).hidden=!on);$('#who').textContent=on?'Masuk sebagai '+S.user+' · sesi berakhir otomatis setelah 10 menit tidak aktif':''}
+function logout(m){S.key='';S.user='';S.prof=null;S.rows=[];S.tuj='';Object.keys(FC).forEach(k=>delete FC[k]);$('#iKey').value='';$('#gErr').textContent=typeof m==='string'?m:'';document.querySelectorAll('dialog[open]').forEach(d=>d.close());$('#det').replaceChildren();$('#fEdit').replaceChildren();$('#fProf').replaceChildren();setUI();render();$('#iUser').focus()}
+function setUI(){const on=!!S.key,nm=S.prof&&S.prof.nama?S.prof.nama+' ('+S.user+')':S.user;document.body.classList.toggle('in',on);['bAdd','bCsv','bXls','bRef','bProf'].forEach(i=>$('#'+i).hidden=!on);$('#who').textContent=on?'Masuk sebagai '+nm+' · sesi berakhir otomatis setelah 10 menit tidak aktif':''}
 $('#bLogin').onclick=()=>logout();
 $('#fLogin').onsubmit=async ev=>{
   ev.preventDefault();
@@ -173,11 +176,61 @@ $('#fLogin').onsubmit=async ev=>{
   if(!/^[\w.-]{2,32}$/.test(u))return err.textContent='Username hanya huruf, angka, titik, strip, atau garis bawah (2–32 karakter).';
   if(k.length<12)return err.textContent='Password minimal 12 karakter.';
   b.disabled=true;b.textContent='Memeriksa…';S.url=API;S.user=u;S.key=k;
-  try{const j=await api('read');S.rows=j.data||[];S.page=1;setUI();bump();render()}
+  try{const j=await api('me');S.prof=j.profile;setUI();bump();afterLogin()}
   catch(e){S.key='';S.user='';err.textContent=e.message||'Gagal masuk.'}
   $('#iKey').value='';b.disabled=false;b.textContent='Masuk';
 };
-$('#bRef').onclick=load;
+$('#bRef').onclick=load;$('#bProf').onclick=()=>openProf(false);
+
+/* ---------- Profil & ganti password ---------- */
+let profForced=false;
+function afterLogin(){
+  const P=S.prof||{};
+  if(P.mustChange){openProf(true);return}
+  load();
+  if(P.daysLeft!=null&&P.daysLeft<=14)toast('Password Anda kedaluwarsa dalam '+Math.max(P.daysLeft,0)+' hari. Silakan ganti di menu Profil.');
+}
+function openProf(forced){
+  profForced=!!forced;
+  const P=S.prof||{},f=$('#fProf'),dlg=$('#dProf'),left=P.daysLeft;
+  const fl=(l,n,v,ro)=>h('div',{class:'field'},h('label',{},l),h('input',ro?{name:n,value:v||'',readonly:''}:{name:n,value:v||'',maxlength:100,autocomplete:'off'}));
+  const pw=(l,n,ac)=>h('div',{class:'field'},h('label',{},l),h('input',{name:n,type:'password',autocomplete:ac,maxlength:128}));
+  f.replaceChildren(
+    h('h2',{},forced?'Password wajib diganti':'Profil Saya'),
+    ...(forced?[h('p',{class:'status'},'Demi keamanan, ganti password Anda sebelum memakai dashboard.')]:[
+      h('div',{class:'section-title'},'Informasi Pribadi'),
+      h('div',{class:'grid'},fl('Username','u',S.user,1),fl('Nama Lengkap','nama',P.nama),fl('Jabatan','jabatan',P.jabatan),fl('Email','email',P.email),fl('No. HP','hp',P.hp)),
+      h('div',{class:'status',style:'margin-top:8px'},'Login sebelumnya: '+(P.lastLogin||'-')),
+      h('div',{class:'modal-actions'},h('button',{type:'button',class:'btn-primary',onclick:()=>saveProf(f)},'Simpan Profil'))]),
+    h('div',{class:'section-title'},'Ganti Password'),
+    h('div',{class:'status'},'Terakhir diganti: '+(P.pwChanged||'belum pernah')+(left!=null&&P.pwChanged?' · '+(left>0?'sisa '+left+' hari':'sudah kedaluwarsa'):'')+'. Wajib diganti setiap '+(P.maxAge||90)+' hari.'),
+    h('div',{class:'grid'},pw('Password lama','po','current-password'),h('div'),pw('Password baru','pn','new-password'),pw('Ulangi password baru','pc','new-password')),
+    h('p',{class:'status',style:'margin-top:8px'},'Minimal 12 karakter, kombinasi minimal 3 jenis (huruf kecil, huruf besar, angka, simbol) atau frasa sandi 20 karakter atau lebih. Tidak boleh mengandung username.'),
+    h('p',{id:'pwMsg',role:'alert',style:'color:var(--danger);min-height:18px;margin:0'}),
+    h('div',{class:'modal-actions'},
+      h('button',{type:'button',class:'btn-ghost',onclick:()=>forced?logout():dlg.close()},forced?'Keluar':'Tutup'),
+      h('button',{type:'button',class:'btn-primary',onclick:()=>savePw(f)},'Ganti Password')));
+  f.onsubmit=ev=>ev.preventDefault();
+  dlg.oncancel=ev=>{if(profForced)ev.preventDefault()};
+  if(!dlg.open)dlg.showModal();
+}
+async function saveProf(f){
+  const g=n=>f.querySelector('[name='+n+']').value.trim();
+  try{const j=await api('updateProfile',{data:{nama:g('nama'),jabatan:g('jabatan'),email:g('email'),hp:g('hp')}});S.prof=j.profile;setUI();toast('Profil disimpan.')}
+  catch(e){toast(e.message)}
+}
+async function savePw(f){
+  const g=n=>f.querySelector('[name='+n+']').value,msg=$('#pwMsg');msg.textContent='';
+  const o=g('po').trim(),n1=g('pn'),n2=g('pc');
+  if(o!==S.key)return msg.textContent='Password lama tidak sesuai.';
+  if(n1!==n2)return msg.textContent='Konfirmasi password baru tidak sama.';
+  if(n1.length<12)return msg.textContent='Password baru minimal 12 karakter.';
+  try{
+    const j=await api('changePassword',{newPassword:n1});
+    S.key=n1;S.prof=j.profile;setUI();toast('Password berhasil diganti.');
+    if(profForced){profForced=false;$('#dProf').close();load()}else openProf(false);
+  }catch(e){msg.textContent=e.message}
+}
 
 /* ---------- Analisis ---------- */
 const FC={};
