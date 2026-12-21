@@ -221,7 +221,7 @@ async function saveProf(f){
 }
 async function savePw(f){
   const g=n=>f.querySelector('[name='+n+']').value,msg=$('#pwMsg');msg.textContent='';
-  const o=g('po').trim(),n1=g('pn'),n2=g('pc');
+  const o=g('po').trim(),n1=g('pn').trim(),n2=g('pc').trim();
   if(o!==S.key)return msg.textContent='Password lama tidak sesuai.';
   if(n1!==n2)return msg.textContent='Konfirmasi password baru tidak sama.';
   if(n1.length<12)return msg.textContent='Password baru minimal 12 karakter.';
